@@ -33,3 +33,5 @@ use the editor.
 - Game rules/data live in src/game/data.ts (pure, tested in src/test/game.test.ts); UI is a single-screen state machine in src/routes/index.tsx — game screens are app states, not pages.
 - Saves use idb (src/game/storage.ts) in the browser only — user requirement, no backend.
 - Click sound is WebAudio-generated (src/game/sound.ts) to avoid shipping audio files.
+- Chained consequences: a choice's `followUp` queues a `chained` event in save.pending; chained events never appear at random (keeps cause→effect readable).
+- Month 48 opens a reelection screen instead of ending; checkEnding only handles impeachment.

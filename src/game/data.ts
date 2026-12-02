@@ -19,14 +19,19 @@ export const INITIAL_STATS: Stats = {
 
 export const TERM_MONTHS = 48;
 
-export type Choice = { text: string; effects: Effects; deathChance?: number; result?: string };
+export type FollowUp = { event: string; delay: [number, number] };
+export type Choice = { text: string; effects: Effects; deathChance?: number; result?: string; headline?: string; followUp?: FollowUp };
 export type GameEvent = {
   id: string;
   title: string;
   description: string;
   weight: (s: Stats) => number;
   choices: Choice[];
+  /** Only happens as a consequence of an earlier choice. */
+  chained?: boolean;
 };
+export type Pending = { id: string; due: number };
+export type News = { month: number; headline: string; tone: "good" | "bad" | "neutral" };
 
 const always = () => 1;
 
@@ -216,6 +221,67 @@ export const EVENTS: GameEvent[] = [
       { text: "Patrocinar a festa", effects: { aprovacao: 6, economia: -3 } },
       { text: "Cortar verbas da festa", effects: { aprovacao: -4, economia: 2 } },
     ] },
+  // ---- Consequências encadeadas: o primeiro evento agenda o segundo ----
+  { id: "propina_oferta", title: "Mala de dinheiro", description: "Um empresário oferece uma 'doação' generosa em troca de um contrato público.", weight: always,
+    choices: [
+      { text: "Aceitar discretamente", effects: { economia: 3, congresso: 4 }, headline: "Governo fecha contrato milionário com empreiteira", followUp: { event: "propina_escandalo", delay: [3, 7] } },
+      { text: "Recusar e denunciar", effects: { reputacao: 10, congresso: -4 }, headline: "Presidente denuncia tentativa de suborno" },
+    ] },
+  { id: "propina_escandalo", chained: true, title: "A mala apareceu", description: "Um jornal publicou fotos daquela 'doação' que você aceitou meses atrás.", weight: always,
+    choices: [
+      { text: "Negar tudo", effects: { reputacao: -15, aprovacao: -10 }, headline: "Presidente nega propina, mas fotos circulam" },
+      { text: "Pedir desculpas e devolver", effects: { reputacao: -6, aprovacao: -5, economia: -3 }, headline: "Presidente admite erro e devolve dinheiro" },
+      { text: "Culpar um assessor", effects: { reputacao: -10, congresso: -5 }, headline: "Assessor é demitido em escândalo de propina" },
+    ] },
+  { id: "ponte_licitacao", title: "Licitação da grande ponte", description: "Duas empresas disputam a obra: uma barata e suspeita, outra cara e confiável.", weight: always,
+    choices: [
+      { text: "Escolher a barata", effects: { economia: 5 }, headline: "Obra da ponte começa com economia recorde", followUp: { event: "ponte_desaba", delay: [4, 9] } },
+      { text: "Escolher a confiável", effects: { economia: -4, reputacao: 3 }, headline: "Ponte será construída por empresa renomada", followUp: { event: "ponte_inaugura", delay: [5, 10] } },
+    ] },
+  { id: "ponte_desaba", chained: true, title: "A ponte desabou!", description: "A ponte construída pela empresa barata caiu. Há feridos.", weight: always,
+    choices: [
+      { text: "Prender os responsáveis", effects: { reputacao: 3, aprovacao: -6, seguranca: 2 }, headline: "Donos da construtora são presos após tragédia" },
+      { text: "Reconstruir com urgência", effects: { economia: -8, aprovacao: -3 }, headline: "Governo gasta bilhões para refazer ponte" },
+    ] },
+  { id: "ponte_inaugura", chained: true, title: "Inauguração da ponte", description: "A nova ponte ficou pronta e é um sucesso.", weight: always,
+    choices: [
+      { text: "Fazer uma grande festa", effects: { aprovacao: 8, economia: -2 }, headline: "Multidão celebra inauguração da nova ponte" },
+      { text: "Inaugurar sem alarde", effects: { reputacao: 5, economia: 3 }, headline: "Ponte é entregue no prazo e sem festa" },
+    ] },
+  { id: "vacina_compra", title: "Vacinas antecipadas", description: "Um laboratório oferece vacinas contra um vírus que ainda está longe do país.", weight: always,
+    choices: [
+      { text: "Comprar agora", effects: { economia: -5, saude: 3 }, headline: "Governo compra milhões de vacinas preventivamente", followUp: { event: "vacina_sucesso", delay: [3, 6] } },
+      { text: "Esperar para ver", effects: { economia: 2 }, headline: "Governo adia compra de vacinas", followUp: { event: "surto", delay: [3, 6] } },
+    ] },
+  { id: "vacina_sucesso", chained: true, title: "O vírus chegou — e você estava pronto", description: "Graças às vacinas compradas antes, o país controla o surto rapidamente.", weight: always,
+    choices: [
+      { text: "Vacinar todo mundo", effects: { saude: 12, aprovacao: 8, reputacao: 5 }, headline: "País vira exemplo mundial no combate ao vírus" },
+    ] },
+  { id: "surto", chained: true, title: "Surto descontrolado", description: "O vírus chegou e o país não tem vacinas. Hospitais lotam.", weight: always,
+    choices: [
+      { text: "Comprar vacinas a preço de ouro", effects: { economia: -12, saude: 4, aprovacao: -4 }, headline: "Vacinas chegam tarde e caríssimas" },
+      { text: "Decretar lockdown", effects: { saude: 6, economia: -8, aprovacao: -8 }, headline: "País fecha tudo para conter surto" },
+    ] },
+  { id: "aliado_suspeito", title: "Ministro investigado", description: "Seu ministro mais leal está sendo investigado pela Polícia Federal.", weight: always,
+    choices: [
+      { text: "Protegê-lo", effects: { congresso: 5, reputacao: -4 }, headline: "Presidente mantém ministro investigado", followUp: { event: "aliado_delacao", delay: [3, 8] } },
+      { text: "Demiti-lo", effects: { reputacao: 6, congresso: -5 }, headline: "Ministro investigado deixa o governo" },
+    ] },
+  { id: "aliado_delacao", chained: true, title: "Delação premiada", description: "O ministro que você protegeu fez delação e citou seu nome.", weight: always,
+    choices: [
+      { text: "Atacar a delação na TV", effects: { reputacao: -10, aprovacao: -6 }, headline: "Presidente chama delator de mentiroso" },
+      { text: "Colaborar com a Justiça", effects: { reputacao: -3, congresso: -8 }, headline: "Presidente se coloca à disposição da Justiça" },
+    ] },
+  { id: "acordo_comercial", title: "Acordo comercial", description: "Uma potência estrangeira propõe um grande acordo de comércio.", weight: always,
+    choices: [
+      { text: "Assinar", effects: { economia: 3, congresso: -2 }, headline: "País assina acordo histórico de comércio", followUp: { event: "acordo_frutos", delay: [4, 8] } },
+      { text: "Recusar", effects: { aprovacao: 2 }, headline: "Governo rejeita acordo comercial" },
+    ] },
+  { id: "acordo_frutos", chained: true, title: "Frutos do acordo", description: "As exportações cresceram graças ao acordo, mas a indústria local reclama.", weight: always,
+    choices: [
+      { text: "Ajudar a indústria local", effects: { economia: 6, impostos: 3 }, headline: "Exportações batem recorde e indústria recebe ajuda" },
+      { text: "Deixar o mercado agir", effects: { economia: 10, aprovacao: -4 }, headline: "Economia cresce, mas fábricas fecham" },
+    ] },
 ];
 
 export type Law = { id: string; title: string; description: string; effects: Effects };
@@ -251,8 +317,32 @@ export function diffStats(before: Stats, after: Stats): Effects {
   return out;
 }
 
+/** A consequence that is due wins; otherwise a weighted random event. Returns the remaining queue. */
+export function nextEvent(s: Stats, recent: string[], pending: Pending[], month: number): { event: GameEvent; pending: Pending[] } {
+  const due = pending.find((p) => p.due <= month);
+  const ev = due && EVENTS.find((e) => e.id === due.id);
+  if (due && ev) return { event: ev, pending: pending.filter((p) => p !== due) };
+  return { event: pickEvent(s, recent), pending };
+}
+
+export function scheduleFollowUp(pending: Pending[], f: FollowUp | undefined, month: number, rand = Math.random()): Pending[] {
+  if (!f) return pending;
+  const [a, b] = f.delay;
+  return [...pending, { id: f.event, due: month + a + Math.floor(rand * (b - a + 1)) }];
+}
+
+export function headlineFor(ev: GameEvent, c: Choice): string {
+  return c.headline ?? `${ev.title}: governo decide "${c.text.toLowerCase()}"`;
+}
+
+export function toneOf(effects: Effects): News["tone"] {
+  let sum = 0;
+  for (const [k, v] of Object.entries(effects)) sum += k === "impostos" ? -(v ?? 0) : (v ?? 0);
+  return sum > 2 ? "good" : sum < -2 ? "bad" : "neutral";
+}
+
 export function pickEvent(s: Stats, recent: string[]): GameEvent {
-  const pool = EVENTS.map((ev) => ({ ev, w: recent.includes(ev.id) ? 0 : ev.weight(s) })).filter((p) => p.w > 0);
+  const pool = EVENTS.map((ev) => ({ ev, w: ev.chained || recent.includes(ev.id) ? 0 : ev.weight(s) })).filter((p) => p.w > 0);
   const total = pool.reduce((a, p) => a + p.w, 0);
   let r = Math.random() * total;
   for (const p of pool) { r -= p.w; if (r <= 0) return p.ev; }
@@ -264,19 +354,38 @@ export function lawPassChance(s: Stats) {
   return Math.max(0.1, Math.min(0.95, (s.congresso * 0.6 + s.aprovacao * 0.4) / 100 + 0.1));
 }
 
-export type EndingId = "impeachment" | "morte" | "lenda" | "cumprido";
+export type EndingId = "impeachment" | "morte" | "lenda" | "reeleito" | "cumprido";
 export const ENDINGS: Record<EndingId, { title: string; description: string; good: boolean }> = {
   impeachment: { title: "Impeachment!", description: "O Congresso votou pelo seu afastamento. Seu mandato terminou em desgraça.", good: false },
   morte: { title: "Fim trágico", description: "Você não sobreviveu. O país está de luto e o vice assume o governo.", good: false },
   lenda: { title: "Lenda nacional", description: "Você terminou o mandato aclamado pelo povo. Seu nome vai para os livros de história.", good: true },
-  cumprido: { title: "Mandato cumprido", description: "Com altos e baixos, você completou os 4 anos de governo e entregou a faixa com dignidade.", good: true },
+  reeleito: { title: "Reeleito!", description: "O povo confiou em você mais uma vez. Mais 4 anos de governo pela frente.", good: true },
+  cumprido: { title: "Derrotado nas urnas", description: "Você completou os 4 anos, mas perdeu a reeleição e entregou a faixa ao adversário.", good: false },
 };
 
-export function checkEnding(s: Stats, month: number): EndingId | null {
+export function checkEnding(s: Stats, _month: number): EndingId | null {
   if (s.aprovacao <= 5 || s.congresso <= 5 || (s.aprovacao < 15 && s.reputacao < 15)) return "impeachment";
-  if (month >= TERM_MONTHS) {
-    const avg = (s.aprovacao + s.reputacao + s.economia + s.saude + s.educacao + s.seguranca + (100 - s.impostos)) / 7;
-    return avg >= 60 ? "lenda" : "cumprido";
-  }
   return null;
+}
+
+export type Campaign = { id: string; title: string; description: string; bonus: number; risk?: number };
+export const CAMPAIGNS: Campaign[] = [
+  { id: "limpa", title: "Campanha limpa", description: "Foque nas suas realizações. Vale mais se sua reputação for alta.", bonus: 0 },
+  { id: "populista", title: "Promessas populistas", description: "Prometa tudo a todos. +5 pontos nas urnas.", bonus: 5 },
+  { id: "suja", title: "Atacar o adversário", description: "+10 pontos, mas 35% de chance do tiro sair pela culatra (-15).", bonus: 10, risk: 0.35 },
+];
+
+/** Vote share (0-100) in the reelection; `rand` adds ±8 points of luck. */
+export function electionVotes(s: Stats, c: Campaign, rand = Math.random(), riskRoll = Math.random()): number {
+  let v = s.aprovacao * 0.55 + s.reputacao * 0.2 + s.economia * 0.25;
+  if (c.id === "limpa") v += (s.reputacao - 50) * 0.2;
+  v += c.risk !== undefined && riskRoll < c.risk ? -15 : c.bonus;
+  v += (rand - 0.5) * 16;
+  return Math.round(clamp(v));
+}
+
+export function electionEnding(s: Stats, votes: number): EndingId {
+  if (votes < 50) return "cumprido";
+  const avg = (s.aprovacao + s.reputacao + s.economia + s.saude + s.educacao + s.seguranca + (100 - s.impostos)) / 7;
+  return avg >= 60 ? "lenda" : "reeleito";
 }

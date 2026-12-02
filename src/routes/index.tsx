@@ -1,13 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Plus, BarChart3, FileText, Skull, Gavel, Trophy, Award } from "lucide-react";
+import { Plus, BarChart3, FileText, Skull, Gavel, Trophy, Award, Newspaper, Vote, Repeat } from "lucide-react";
 import logo from "@/assets/civitas-logo.jpg.asset.json";
 import bg from "@/assets/planalto.jpg.asset.json";
 import p1 from "@/assets/politico1.jpg.asset.json";
 import p2 from "@/assets/politico2.jpg.asset.json";
 import {
-  INITIAL_STATS, STAT_INFO, LAWS, ENDINGS, TERM_MONTHS, applyEffects, pickEvent, checkEnding, lawPassChance, diffStats,
-  type GameEvent, type Effects, type EndingId, type Stats,
+  INITIAL_STATS, STAT_INFO, LAWS, ENDINGS, TERM_MONTHS, applyEffects, nextEvent, scheduleFollowUp, headlineFor, toneOf, CAMPAIGNS, electionVotes, electionEnding, checkEnding, lawPassChance, diffStats,
+  type GameEvent, type Effects, type EndingId, type Stats, type News, type Campaign,
 } from "@/game/data";
 import { loadGame, saveGame, clearGame, type SaveGame } from "@/game/storage";
 import { playClick } from "@/game/sound";
@@ -143,9 +143,23 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
     flyTimer.current = window.setTimeout(() => setFly(null), 2200);
   };
 
-  const advance = (stats: SaveGame["stats"], extra: Partial<SaveGame>, forced?: EndingId) => {
+  const advance = (stats: SaveGame["stats"], extra: Partial<SaveGame>, headline: string, forced?: EndingId) => {
     const month = save.month + 1;
-    update({ ...save, ...extra, stats, month, ending: forced ?? checkEnding(stats, month) });
+    const item: News = { month, headline, tone: toneOf(diffStats(save.stats, stats)) };
+    const news = [item, ...(save.news ?? [])].slice(0, 30);
+    update({ ...save, ...extra, stats, month, news, ending: forced ?? checkEnding(stats, month) });
+  };
+
+  const startAction = () => {
+    setMessage(null); setTab("home");
+    const r = nextEvent(save.stats, save.recent, save.pending ?? [], save.month);
+    update({ ...save, pending: r.pending });
+    setEvent(r.event);
+  };
+
+  const runElection = (c: Campaign) => {
+    const votes = electionVotes(save.stats, c);
+    update({ ...save, votes, ending: electionEnding(save.stats, votes) });
   };
 
   const choose = (i: number) => {
@@ -154,7 +168,12 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
     const before = save.stats;
     const stats = applyEffects(before, c.effects);
     const died = c.deathChance !== undefined && Math.random() < c.deathChance;
-    advance(stats, { recent: [event.id, ...save.recent].slice(0, 6) }, died ? "morte" : undefined);
+    advance(
+      stats,
+      { recent: [event.id, ...save.recent].slice(0, 6), pending: scheduleFollowUp(save.pending ?? [], c.followUp, save.month + 1) },
+      died ? "Tragédia abala o país: presidente não resiste" : headlineFor(event, c),
+      died ? "morte" : undefined,
+    );
     showFly(before, stats);
     setEvent(null);
   };
@@ -164,7 +183,7 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
     const before = save.stats;
     const passed = Math.random() < lawPassChance(before);
     const stats = passed ? applyEffects(before, law.effects) : applyEffects(before, { congresso: -4, aprovacao: -2 });
-    advance(stats, passed ? { passedLaws: [...save.passedLaws, id] } : {});
+    advance(stats, passed ? { passedLaws: [...save.passedLaws, id] } : {}, passed ? `Congresso aprova "${law.title}"` : `Derrota no Congresso: "${law.title}" é rejeitada`);
     setMessage(passed ? `A lei "${law.title}" foi aprovada!` : `O Congresso rejeitou a lei "${law.title}".`);
     showFly(before, stats);
     setTab("home");
@@ -178,9 +197,28 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
         <Icon className={e.good ? "text-primary" : "text-destructive"} size={64} />
         <h1 className={`${title} text-center text-4xl`}>{e.title}</h1>
         <p className="max-w-md text-center text-lg">{save.name} ({save.party}) — {e.description}</p>
+        {save.votes !== undefined && <p className={`${title} text-2xl`}>{save.votes}% dos votos</p>}
         <p className="text-muted-foreground">Tempo de governo: {Math.floor(save.month / 12)} anos e {save.month % 12} meses</p>
         <button className={btn} onClick={onNew}>Novo jogo com novo candidato</button>
         <button className="text-sm underline" onClick={onMenu}>Menu</button>
+      </Center>
+    );
+  }
+
+  if (save.month >= TERM_MONTHS) {
+    return (
+      <Center>
+        <Vote className="text-title" size={56} />
+        <h1 className={`${title} text-center text-4xl`}>Eleição!</h1>
+        <p className="max-w-md text-center">Seus 4 anos acabaram. O povo de {save.country} vai às urnas decidir se {save.name} merece mais um mandato. Escolha sua campanha:</p>
+        <div className="flex w-full max-w-md flex-col gap-3">
+          {CAMPAIGNS.map((c) => (
+            <button key={c.id} className={`${btn} text-left`} onClick={() => runElection(c)}>
+              <span className="block">{c.title}</span>
+              <span className="block text-sm font-normal opacity-80">{c.description}</span>
+            </button>
+          ))}
+        </div>
       </Center>
     );
   }
@@ -213,6 +251,10 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
             <p className="text-muted-foreground">{years} anos e {months} meses de governo</p>
             {message && <p className="rounded-lg bg-card px-4 py-3">{message}</p>}
             <p className="text-sm text-muted-foreground">Toque em + para enfrentar o próximo acontecimento.</p>
+            {(save.pending?.length ?? 0) > 0 && (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground"><Repeat size={14} />Suas decisões passadas ainda podem ter consequências…</p>
+            )}
+            {(save.news?.length ?? 0) > 0 && <Newspaper_ news={save.news ?? []} country={save.country} />}
             {fly && (
               <div key={fly.id} className="pointer-events-none absolute inset-x-0 top-full mt-8 flex flex-col items-center gap-1">
                 {STAT_INFO.filter((s) => fly.effects[s.key]).map((s, i) => {
@@ -271,7 +313,7 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-2xl items-end justify-around px-6 pb-3 pt-2">
           <button className={navBtn("stats")} onClick={() => setTab(tab === "stats" ? "home" : "stats")}><BarChart3 size={26} />Estatísticas</button>
-          <button aria-label="Iniciar ação" onClick={() => { setMessage(null); setTab("home"); setEvent(pickEvent(save.stats, save.recent)); }}
+          <button aria-label="Iniciar ação" onClick={startAction}
             className="-mt-8 flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-colors hover:bg-primary-hover">
             <Plus size={34} strokeWidth={3} />
           </button>
@@ -279,5 +321,30 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
         </div>
       </nav>
     </div>
+  );
+}
+
+function Newspaper_({ news, country }: { news: News[]; country: string }) {
+  const [top, ...rest] = news;
+  if (!top) return null;
+  const dot = (t: News["tone"]) => (t === "good" ? "bg-primary" : t === "bad" ? "bg-destructive" : "bg-muted-foreground");
+  return (
+    <article key={top.month + top.headline} className="news-in w-full max-w-md rounded-xl bg-[#f3ead7] p-4 text-left text-[#1d1a14] shadow-xl">
+      <div className="flex items-center justify-between border-b-2 border-[#1d1a14] pb-1 text-[10px] font-bold uppercase tracking-widest">
+        <span className="flex items-center gap-1"><Newspaper size={12} />Diário de {country}</span>
+        <span>Ano {Math.floor((top.month - 1) / 12) + 1} · Mês {((top.month - 1) % 12) + 1}</span>
+      </div>
+      <h3 className="mt-2 font-title text-xl leading-tight">{top.headline}</h3>
+      {rest.length > 0 && (
+        <ul className="mt-3 space-y-1 border-t border-[#1d1a14]/30 pt-2 text-xs">
+          {rest.slice(0, 3).map((n) => (
+            <li key={n.month + n.headline} className="flex items-start gap-2">
+              <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${dot(n.tone)}`} />
+              <span>{n.headline}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
   );
 }
