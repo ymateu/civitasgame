@@ -1,16 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Plus, BarChart3, FileText, Skull, Gavel, Trophy, Award } from "lucide-react";
 import logo from "@/assets/civitas-logo.jpg.asset.json";
 import bg from "@/assets/planalto.jpg.asset.json";
 import p1 from "@/assets/politico1.jpg.asset.json";
 import p2 from "@/assets/politico2.jpg.asset.json";
 import {
-  INITIAL_STATS, STAT_INFO, LAWS, ENDINGS, TERM_MONTHS, applyEffects, pickEvent, checkEnding, lawPassChance,
-  type GameEvent, type Effects, type EndingId,
+  INITIAL_STATS, STAT_INFO, LAWS, ENDINGS, TERM_MONTHS, applyEffects, pickEvent, checkEnding, lawPassChance, diffStats,
+  type GameEvent, type Effects, type EndingId, type Stats,
 } from "@/game/data";
 import { loadGame, saveGame, clearGame, type SaveGame } from "@/game/storage";
 import { playClick } from "@/game/sound";
+import { StatBar } from "@/components/StatBar";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -129,6 +130,18 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
   const [tab, setTab] = useState<Tab>("home");
   const [event, setEvent] = useState<GameEvent | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [fly, setFly] = useState<{ id: number; effects: Effects } | null>(null);
+  const [lastAction, setLastAction] = useState<Effects | null>(null);
+  const flyTimer = useRef(0);
+
+  const showFly = (before: Stats, after: Stats) => {
+    const effects = diffStats(before, after);
+    if (!Object.keys(effects).length) return;
+    setLastAction(effects);
+    setFly({ id: Date.now(), effects });
+    window.clearTimeout(flyTimer.current);
+    flyTimer.current = window.setTimeout(() => setFly(null), 2200);
+  };
 
   const advance = (stats: SaveGame["stats"], extra: Partial<SaveGame>, forced?: EndingId) => {
     const month = save.month + 1;
@@ -138,21 +151,22 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
   const choose = (i: number) => {
     if (!event) return;
     const c = event.choices[i]!;
-    const stats = applyEffects(save.stats, c.effects);
+    const before = save.stats;
+    const stats = applyEffects(before, c.effects);
     const died = c.deathChance !== undefined && Math.random() < c.deathChance;
     advance(stats, { recent: [event.id, ...save.recent].slice(0, 6) }, died ? "morte" : undefined);
+    showFly(before, stats);
     setEvent(null);
   };
 
   const proposeLaw = (id: string) => {
     const law = LAWS.find((l) => l.id === id)!;
-    if (Math.random() < lawPassChance(save.stats)) {
-      advance(applyEffects(save.stats, law.effects), { passedLaws: [...save.passedLaws, id] });
-      setMessage(`A lei "${law.title}" foi aprovada!`);
-    } else {
-      advance(applyEffects(save.stats, { congresso: -4, aprovacao: -2 }), {});
-      setMessage(`O Congresso rejeitou a lei "${law.title}".`);
-    }
+    const before = save.stats;
+    const passed = Math.random() < lawPassChance(before);
+    const stats = passed ? applyEffects(before, law.effects) : applyEffects(before, { congresso: -4, aprovacao: -2 });
+    advance(stats, passed ? { passedLaws: [...save.passedLaws, id] } : {});
+    setMessage(passed ? `A lei "${law.title}" foi aprovada!` : `O Congresso rejeitou a lei "${law.title}".`);
+    showFly(before, stats);
     setTab("home");
   };
 
@@ -194,24 +208,33 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
 
       <main className="mx-auto max-w-2xl px-4 py-6">
         {tab === "home" && (
-          <div className="flex flex-col items-center gap-6 text-center">
+          <div className="relative flex flex-col items-center gap-6 text-center">
             <img src={PORTRAITS[save.candidate]} alt={save.name} className="h-40 w-40 rounded-full border-4 border-title object-cover" />
             <p className="text-muted-foreground">{years} anos e {months} meses de governo</p>
             {message && <p className="rounded-lg bg-card px-4 py-3">{message}</p>}
             <p className="text-sm text-muted-foreground">Toque em + para enfrentar o próximo acontecimento.</p>
+            {fly && (
+              <div key={fly.id} className="pointer-events-none absolute inset-x-0 top-full mt-8 flex flex-col items-center gap-1">
+                {STAT_INFO.filter((s) => fly.effects[s.key]).map((s, i) => {
+                  const v = fly.effects[s.key] ?? 0;
+                  return (
+                    <span
+                      key={s.key}
+                      className="stat-fly rounded-full border border-border bg-card/95 px-3 py-1 text-sm font-bold shadow-lg"
+                      style={{ color: s.color, animationDelay: `${i * 110}ms` }}
+                    >
+                      {s.label} {v > 0 ? "+" : ""}{v}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         {tab === "stats" && (
           <div className="mx-auto flex max-w-md flex-col gap-5">
             <h2 className={`${title} text-center text-2xl`}>Estatísticas</h2>
-            {STAT_INFO.map((s) => (
-              <div key={s.key}>
-                <div className="mb-1 flex justify-between text-sm"><span>{s.label}</span><span>{save.stats[s.key]}</span></div>
-                <div className="h-3 overflow-hidden rounded-full bg-secondary" role="meter" aria-label={s.label} aria-valuenow={save.stats[s.key]} aria-valuemin={0} aria-valuemax={100}>
-                  <div className="h-full rounded-full transition-all" style={{ width: `${save.stats[s.key]}%`, background: s.color }} />
-                </div>
-              </div>
-            ))}
+            {STAT_INFO.map((s) => <StatBar key={s.key} statKey={s.key} value={save.stats[s.key]} delta={lastAction?.[s.key]} />)}
           </div>
         )}
         {tab === "laws" && (

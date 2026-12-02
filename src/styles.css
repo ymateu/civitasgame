@@ -120,3 +120,28 @@
     color: var(--color-foreground);
   }
 }
+
+@keyframes stat-fly {
+  0% { opacity: 0; transform: translateY(8px) scale(0.85); }
+  18% { opacity: 1; transform: translateY(0) scale(1); }
+  65% { opacity: 1; transform: translateY(-12px) scale(1); }
+  100% { opacity: 0; transform: translateY(-34px) scale(1); }
+}
+
+@keyframes stat-pop {
+  0%, 100% { transform: scale(1); }
+  30% { transform: scale(1.45); }
+}
+
+@keyframes stat-flash {
+  from { opacity: 0.55; }
+  to { opacity: 0; }
+}
+
+.stat-fly { animation: stat-fly 1500ms ease-out forwards; }
+.stat-pop { animation: stat-pop 600ms ease-out; }
+.stat-flash { animation: stat-flash 800ms ease-out forwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stat-fly, .stat-pop, .stat-flash { animation-duration: 1ms; }
+}

@@ -241,6 +241,16 @@ export function applyEffects(s: Stats, e: Effects): Stats {
   return next;
 }
 
+/** What really moved between two snapshots (clamping can shrink a nominal effect). */
+export function diffStats(before: Stats, after: Stats): Effects {
+  const out: Effects = {};
+  for (const k of Object.keys(after) as StatKey[]) {
+    const d = after[k] - before[k];
+    if (d !== 0) out[k] = d;
+  }
+  return out;
+}
+
 export function pickEvent(s: Stats, recent: string[]): GameEvent {
   const pool = EVENTS.map((ev) => ({ ev, w: recent.includes(ev.id) ? 0 : ev.weight(s) })).filter((p) => p.w > 0);
   const total = pool.reduce((a, p) => a + p.w, 0);
