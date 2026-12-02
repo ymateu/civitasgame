@@ -324,6 +324,19 @@ function Playing({ save, update, onNew, onMenu }: { save: SaveGame; update: (g: 
   );
 }
 
+const PAPERS = [
+  "O Fofoqueiro Oficial", "Folha de Alface", "Gazeta do Cochilo", "O Estadão de Pijama", "Jornal do Tio do Zap",
+  "Correio da Fofoca", "Diário do Cafezinho", "O Boato Matinal", "Tribuna da Vizinha", "Gazeta Quase Verdade",
+  "O Globo de Neve", "Notícias Requentadas", "Folha Corrida", "O Plantão do Chinelo", "Jornal da Pamonha",
+]
+
+/** Same month always shows the same paper, so names don't flicker between renders. */
+function paperName(month: number, country: string) {
+  let h = month * 31;
+  for (const ch of country) h = (h * 7 + ch.charCodeAt(0)) % 9973;
+  return `${PAPERS[h % PAPERS.length]} de ${country}`;
+}
+
 function Newspaper_({ news, country }: { news: News[]; country: string }) {
   const [top, ...rest] = news;
   if (!top) return null;
@@ -331,7 +344,7 @@ function Newspaper_({ news, country }: { news: News[]; country: string }) {
   return (
     <article key={top.month + top.headline} className="news-in w-full max-w-md rounded-xl bg-[#f3ead7] p-4 text-left text-[#1d1a14] shadow-xl">
       <div className="flex items-center justify-between border-b-2 border-[#1d1a14] pb-1 text-[10px] font-bold uppercase tracking-widest">
-        <span className="flex items-center gap-1"><Newspaper size={12} />Diário de {country}</span>
+        <span className="flex items-center gap-1"><Newspaper size={12} />{paperName(top.month, country)}</span>
         <span>Ano {Math.floor((top.month - 1) / 12) + 1} · Mês {((top.month - 1) % 12) + 1}</span>
       </div>
       <h3 className="mt-2 font-title text-xl leading-tight">{top.headline}</h3>
