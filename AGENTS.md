@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Civitas game
+- Game rules/data live in src/game/data.ts (pure, tested in src/test/game.test.ts); UI is a single-screen state machine in src/routes/index.tsx — game screens are app states, not pages.
+- Saves use idb (src/game/storage.ts) in the browser only — user requirement, no backend.
+- Click sound is WebAudio-generated (src/game/sound.ts) to avoid shipping audio files.
